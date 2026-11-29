@@ -1,4 +1,4 @@
-% Section 3 & Section 4: Figure 1 and single-column algorithm and mechanism floats.
+% Framework and single-column algorithm and mechanism floats.
 \DontPrintSemicolon
 \SetCommentSty{footnotesize}
 \newcommand{\Rank}{\mbox{\textsc{ListwiseRank}}}
@@ -13,15 +13,14 @@
 \SetAlgoSkip{}
 \SetAlgoInsideSkip{}
 
-% Queue Figure 1 before the introduction for the top of page 2.
+{\emergencystretch=1em\relax\input{intro}\par}
+
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{fig/framework/fig01-framework.pdf}
   \caption{Cost-planned multi-way merge semantic \textsf{ORDER BY} on 54 SemBench Movie \Qnine{} reviews ($m{=}6$, $r{=}9$ runs). Full ranking materializes each merge pass via $\SW{}(3,2)$; \LIMIT~3 pulls rows on demand from the root via single-pass $\LT{}(9,1)$.}
   \label{fig:framework}
 \end{figure*}
-
-{\emergencystretch=1em\relax\input{intro}\par}
 
 {\emergencystretch=2em\relax\input{problem statement}\par}
 

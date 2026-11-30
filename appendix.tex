@@ -8,10 +8,10 @@ For Sections~\ref{app:proof-sw}--\ref{app:proof-limit}, fix a strict total order
 
 \begin{lemma}[Safe window prefix]
 \label{lem:sw-safe}
-For $\prec$-sorted runs and a consistent oracle, each round of Algorithm~\ref{alg:sliding_window_kway_group_merge} emits a nonempty prefix of the $\prec$-sorted union of unemitted rows whenever rows remain, ranking at most $|A|h \le m$ rows (adaptive) or $gh \le kh \le m$ rows (fixed-quota $\SW{}(k,h)$ on $g \le k$ runs).
+For $\prec$-sorted runs and a consistent oracle, each round of Algorithm~\ref{alg:sliding_window_kway_group_merge} emits a nonempty prefix of the $\prec$-sorted union of unemitted rows whenever rows remain, ranking at most $|A|h \le m$ rows for a feasible fixed quota.
 \end{lemma}
 \begin{proof}
-Maintain the invariant that after refill, each active run $u$'s buffered slice $W_u$ is a contiguous prefix of its remaining rows. This holds at $p_u = 0$ and is preserved when removing a prefix per run. If $|A|=1$, the lone run's sorted suffix is appended without a call. Otherwise, for each $u \in A$ with unread items ($p_u + b_u < |R_u|$), let $z_u$ be its last buffered item ($b_u = h \ge 1$) at index $j_u$ in $O$. Emission stops at $t = \min_u j_u$, or drains $O$ if no unread suffix exists.
+Maintain the invariant that after refill, each active run $u$'s buffered slice $W_u$ is a contiguous prefix of its remaining rows. This holds initially and is preserved when deleting emitted rows under the consistent oracle. If $|A|=1$, the lone run's sorted suffix is appended without a call. Otherwise, for each $u \in A$ with unread items ($|W_u|<|R_u|$), let $z_u$ be its last buffered item ($|W_u|=h\ge1$) at index $j_u$ in $O$. Emission stops at $t = \min_u j_u$, or drains $O$ if no unread suffix exists.
 
 Every emitted item $x$ precedes or equals $z_u$ in $O$ (hence in $\prec$) for all such $u$. Since unread items of $u$ follow $z_u$ in $\prec$, $x$ precedes all unread suffixes and all survivors $O[t{+}1:]$. Thus the emitted slice is the exact next prefix of the sorted union, and its restriction to each run is a prefix of $W_u$, restoring the invariant. Because $t \ge 1$ (or $|O| \ge 1$), every round makes progress within capacity $m$.
 \end{proof}
@@ -23,12 +23,12 @@ At internal node $v$, child streams deliver $h$-row blocks (possibly short at ex
 
 \begin{lemma}[Node replay and frontier invariant]
 \label{lem:lt-node}
-Suppose $v$'s slots partition all fetched unforwarded rows, unfetched child rows follow their slot's frontier in $\prec$, and frontier $+\infty$ implies an exhausted child. Algorithm~\ref{alg:replay_segment_node} emits the next block in $\prec$ and restores the invariant once $\mathit{Pointer}(v)$ supplies its next block.
+Suppose $v$'s slots partition all fetched unforwarded rows, unfetched child rows follow their slot's frontier in $\prec$, and frontier $+\infty$ implies an exhausted child. Algorithm~\ref{alg:build_subtree} emits the next block in $\prec$ and restores the invariant once $\mathit{Pointer}(v)$ supplies its next block.
 \end{lemma}
 \begin{proof}
 Initially each slot holds its own child's first block, satisfying the frontier invariant. Let $b_L, b_R$ be the slot frontiers when $L \uplus R$ sorts into $Z$. Any unexhausted child has $h$ slot entries $\preceq$ its frontier, so $Z[1..h]$ is $\preceq \min(b_L, b_R)$ and precedes all unfetched rows; if $|Z| < h$, $b_L = b_R = +\infty$ and emitting $Z$ drains both children.
 
-With virtual $+\infty$ tail padding, the first slot reaching $h$ entries in $Z$ (lines~2--\ref{line:replay-split}) attains $\min(b_L, b_R)$. Meanwhile $\mathit{Loser}(v) = Z[h{+}1..2h]$ retains all unforwarded real rows: if both slots were full, $|\mathit{Loser}(v)| = h$ with maximum $\max(b_L, b_R)$; if either was short, $|\mathit{Loser}(v)| < h$ and the unpointed slot has frontier $+\infty$. Assigning $\mathit{Loser}(v)$ to the unpointed slot preserves frontier $\max(b_L, b_R)$, and refilling from $\mathit{Pointer}(v)$ restores the pointed slot's frontier. For $h{=}2$ with $[1,100]$ and $[3,4]$, replay emits $[1,3]$, retains $[4,100]$ (frontier $100$), and refills the second slot.
+With virtual $+\infty$ tail padding, the first slot reaching $h$ entries in $Z$ (line~\ref{line:replay-split}) attains $\min(b_L, b_R)$. Meanwhile $\mathit{Loser}(v) = Z[h{+}1..2h]$ retains all unforwarded real rows: if both slots were full, $|\mathit{Loser}(v)| = h$ with maximum $\max(b_L, b_R)$; if either was short, $|\mathit{Loser}(v)| < h$ and the unpointed slot has frontier $+\infty$. Assigning $\mathit{Loser}(v)$ to the unpointed slot preserves frontier $\max(b_L, b_R)$, and refilling from $\mathit{Pointer}(v)$ restores the pointed slot's frontier. For $h{=}2$ with $[1,100]$ and $[3,4]$, replay emits $[1,3]$, retains $[4,100]$ (frontier $100$), and refills the second slot.
 \end{proof}
 
 \begin{lemma}[Halving-tree construction and path refresh]
@@ -57,7 +57,7 @@ Phase~1 sorts disjoint chunks under $\prec$. By Lemmas~\ref{lem:sw-safe} and~\re
 
 \begin{proposition}[Row-identity and run-prefix guarantees]
 \label{prop:inconsistent}
-If every call returns a batch permutation, both \SW{} and \LT($h$) conserve row identities across Full and \LIMIT~$K$. With run-order projection, every \LT($h$) output prefix restricts to an exact prefix of each Phase-1 run in original order; unprojected \SW{} need not preserve run prefixes.
+If every call returns a batch permutation, both \SW{} and \LT{} conserve row identities across Full and \LIMIT~$K$. With run-order projection, every \LT{} output prefix restricts to an exact prefix of each Phase-1 run in original order; unprojected \SW{} need not preserve run prefixes.
 \end{proposition}
 \begin{proof}
 \SW{} removes only emitted identities ($\ge 1$ per round), and \LT{} replay partitions $L \uplus R$ disjointly. If one \LT{} slot is short and one is full, real entries precede $+\infty$ padding, pointing $\mathit{Pointer}(v)$ to the full child so an empty root winner guarantees complete drainage. For any run $R$ in \LT, all $R$-rows enter node $v$ via one child contiguously in run order; run-order projection admits only each run's earliest remaining item into $\rho$, so $Z[1..h]$ forwards only the next contiguous prefix of $R$ across all passes and root truncations. In \SW{} with $R_1=(a_1,a_2,a_3,a_4)$, $R_2=(b_1,b_2)$, $h{=}2$, ranking $B$ as $(a_2,b_1,a_1,b_2)$ emits through $a_1$, so \LIMIT~$2$ outputs $(a_2,b_1)$ without $a_1$.

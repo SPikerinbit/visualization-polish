@@ -10,11 +10,19 @@
     \toprule
     Symbol & Description \\
     \midrule
-    $D, n, \phi$ & Input collection ($n=|D|$) and ordering criterion $\phi$ \\
-    $K, \Pi, \Pi_K$ & Limit $K$; full sorted order $\Pi$ and top-$K$ prefix $\Pi_K$ \\
-    $m, r, \boldsymbol{\ell}$ & Batch capacity $m$; run count $r=\lceil n/m\rceil$; lengths $\boldsymbol{\ell}$ \\
-    $\theta=(f,k,h)$ & Plan: family $f\in\{\SW{},\LT{}\}$, fan-in $k$, quota/segment $h$ \\
-    $A, S;\; H, L, \beta$ & Merge calls $A$, item appearances $S$; token profile $(H,L)$, discount $\beta$ \\
+    $D,n,\phi$ & Documents, count, and ranking criterion \\
+    $K,\Pi,\Pi_K$ & Limit, full order, and ordered prefix \\
+    $m,C_i,R_i$ & Batch capacity, input chunk, and run \\
+    $r,\boldsymbol{\ell}$ & Number and lengths of initial runs \\
+    $\mathcal F,\theta=(f,k,h)$ & Candidate families and chosen plan \\
+    $f,k,h$ & Merger, fan-in, and quota or segment length \\
+    $\mathcal L,G_j,Q_j$ & Run list, run group, and its merged run \\
+    $B,O$ & Ranking batch and ranked result \\
+    $A,W_i,Q$ & SW: active runs, run window, and output \\
+    $T,U,r_T,F$ & LT: tree, subtree, root, and initialized nodes \\
+    $\mathcal P,W,S$ & LT: refill path, winner, and output segment \\
+    $A,S$ & Cost model: calls and item appearances \\
+    $H,L,\beta$ & Header tokens, tokens per item, and cache factor \\
     \bottomrule
   \end{tabular*}
 \end{table}

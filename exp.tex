@@ -17,7 +17,7 @@ E1 spans 151 queries over six benchmarks (Table~\ref{tab:datasets}): SemBench Mo
 \input{tables/datasets}
 
 \stitle{Baselines and Operators.}
-We compare \SW{} and \LT($h$) against four OrderByLLM methods (Pointwise, External Pointwise, External Bubble, External Merge)~\cite{DBLP:journals/corr/abs-2509-00303}, ListK Sort and Tournament~\cite{DBLP:journals/corr/abs-2603-17223}, LOTUS Quicksort~\cite{DBLP:journals/pvldb/PatelJPGAGZ25}, and Setwise Heap~\cite{DBLP:conf/sigir/ZhuangZKZ24}. Table~\ref{tab:ranking-algorithms} summarizes logical calls for ten Full and nine \LIMIT~10 methods, omitting ListK Sort under \LIMIT~10 because ListK Select outputs an unordered set.
+We compare \SW{} and \LT{} against four OrderByLLM methods (Pointwise, External Pointwise, External Bubble, External Merge)~\cite{DBLP:journals/corr/abs-2509-00303}, ListK Sort and Tournament~\cite{DBLP:journals/corr/abs-2603-17223}, LOTUS Quicksort~\cite{DBLP:journals/pvldb/PatelJPGAGZ25}, and Setwise Heap~\cite{DBLP:conf/sigir/ZhuangZKZ24}. Table~\ref{tab:ranking-algorithms} summarizes logical calls for ten Full and nine \LIMIT~10 methods, omitting ListK Sort under \LIMIT~10 because ListK Select outputs an unordered set.
 
 \stitle{Implementation Details.}
 Both Qwen3.5-9B (2-way TP, default $m{=}20$) and Qwen3.8-27B (4-way TP, $m{=}22$ from pilot sweeps)~\cite{DBLP:journals/corr/abs-2505-09388} are served via vLLM~\cite{kwon2023efficient} at temperature zero and seed zero. OrderByLLM and ListK use window size $20$; Setwise Heap compares a parent with two children in one permutation. Full materializes each pass, while \LIMIT~$K$ pulls on demand without prefetching.
@@ -62,8 +62,6 @@ Across the six BM25 pools at $n{=}500$ on 9B, E5 varies $K$ over $10, 20, 50, 10
 
 \subsection{Cost Model}
 \label{sec:exp:e2}
-{\graphicspath{{fig/experiments/fig06-cost-model/}}%
-\input{manuscript/fig-e2-exp5-container-12}}
 
   \endgroup
 \end{figure*}

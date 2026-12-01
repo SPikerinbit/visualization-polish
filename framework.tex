@@ -1,6 +1,7 @@
 % Framework and single-column algorithm and mechanism floats.
 \DontPrintSemicolon
-\SetCommentSty{texttt}
+\newcommand{\SigmodCommentFont}[1]{{\footnotesize\itshape\renewcommand{\texttt}[1]{{\upshape\ttfamily ##1}}#1}}
+\SetCommentSty{SigmodCommentFont}
 \newcommand{\Rank}{\mbox{\textsc{ListwiseRank}}}
 \newcommand{\Replay}{\mbox{\textsc{Replay}}}
 \newcommand{\Refresh}{\mbox{\textsc{Refresh}}}
@@ -8,15 +9,18 @@
 \newcommand{\Expect}{\ensuremath{\mathrm{Expect}}}
 \SetKwProg{Fn}{procedure}{:}{}
 \SetAlgoNlRelativeSize{-1}
-\SetAlFnt{\normalsize}
-\SetAlCapFnt{\normalsize}
+\SetAlFnt{\small}
+\SetAlCapFnt{\small}
+\SetAlCapNameFnt{\small}
+\newcommand{\SigmodLineNumberFont}[1]{\normalfont #1}
+\SetNlSty{SigmodLineNumberFont}{}{}
 \SetAlgoSkip{}
 \SetAlgoInsideSkip{}
 
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{fig/intro/listwise-merge-motivation.pdf}
-  \caption{The trade-off between learning order and advancing output under a fixed listwise window. (a) The call capacity limits feasible windows. (b) Three sliding-window layouts resolve different numbers of new cross-run pairs and certify different output prefixes per call. (c) The same plans merge ten runs of ten documents. Throughput here means final documents per merge input token, excluding initial run generation. The fixed prompt per call costs as many input tokens as two average documents.}
+  \caption{The trade-off between learning order and advancing output under a fixed listwise window. (a) The call capacity limits feasible windows. (b) Three partitions of the same ten documents yield the same ranking but resolve different numbers of new cross-run pairs. The brackets mark the prefixes that can advance. (c) The same plans merge ten runs of ten documents. Throughput here means final documents per merge input token, excluding initial run generation. The fixed prompt per call costs as many input tokens as two average documents.}
   \label{fig:listwise-merge-motivation}
 \end{figure*}
 
@@ -49,7 +53,20 @@ $(k,h,f)\gets\textsc{CostModel}(\mathcal F,|D|,m,H,L)$\;
 \Return{$\mathcal L[1]$}\;
 \end{algorithm}
 
-\suppressfloats[t]
+
+\section{Multi-way Merge Semantic \textsf{ORDER BY}}
+\label{sec:framework}
+
+When the input contains more items than a listwise call can rank, no single invocation can produce a global ordering. A natural solution is divide-and-conquer sorting: infer the order within batches that fit in a prompt, then combine those local orders into a global order. As in classical external sorting~\cite{DBLP:journals/csur/Graefe06}, each locally sorted sequence is a \emph{run}. The new question is how to use one listwise result to advance the merge of several runs.
+
+We instantiate group merge in two ways. \SW{} ranks a window across active runs and emits its safe prefix. \LT{} arranges the runs as a binary tree and refreshes one path after emitting a segment. A physical plan $\theta=(f,k,h)$ specifies the merger $f$, the maximum number of runs merged per group (fan-in $k$), and the number of items per window in \SW{} or per segment in \LT{} ($h$). Section~\ref{sec:cost} explains how we choose the plan.
+
+\subsection{Run Generation and Multi-Way Group Merge}
+\label{sec:external-merge}
+Algorithm~\ref{alg:semantic_external_merge} has two phases: run generation and iterative group merge. In run generation, the algorithm assigns temporary identifiers to track items across calls and validate the returned order. It partitions the input collection $D$ into $r=\lceil |D|/m\rceil$ chunks of at most $m$ items and ranks each chunk under the same criterion $\phi$. Since the chunks are disjoint, these calls can be issued in parallel. The resulting locally sorted sequences form the initial run list $\mathcal L$.
+
+Each iteration of the merge phase is one pass. The algorithm partitions the current runs into consecutive groups of at most $k$ runs and merges each group into one run using the chosen plan. Groups within the same pass are independent, so their merge operations can run in parallel; a singleton group passes through without a call. The newly produced runs replace $\mathcal L$. When only one run remains, the algorithm returns it as the final semantic order $\Pi$.
+
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{fig/mechanisms/fig02-external-merge-trace.pdf}
@@ -58,22 +75,14 @@ $(k,h,f)\gets\textsc{CostModel}(\mathcal F,|D|,m,H,L)$\;
 \label{fig:exp:semantic_external_merge}% Compatibility with the SIGMOD text.
 \end{figure}
 
-\section{Multi-way Merge Semantic \textsf{ORDER BY}}
-\label{sec:framework}
-
-When $n > m$, no single listwise call can rank $D$. Following external merge sort~\cite{DBLP:journals/csur/Graefe06}, we sort disjoint chunks to obtain initial runs and merge them in groups of at most $k$ runs. Replacing a free scalar comparator with $\textsc{ListwiseRank}$ couples \emph{input scheduling} and \emph{output digestion}: supplying more rows $h$ per run lets one call emit a longer certified prefix, whereas uncertified rows remain resident and may re-enter later prompts. Prior two-way merge in OrderByLLM~\cite{DBLP:journals/corr/abs-2509-00303} corresponds to the single static point $\SW{}(k{=}2, h{=}\lfloor m/2\rfloor)$.
-
-We parameterize merge plans by $\theta = (f, k, h)$: merger family $f \in \{\SW{}, \LT{}\}$, maximum fan-in $k$, and per-run quota or segment length $h$. Sliding-Window Merge (\SW) ranks an active frontier across live runs; Segmented Loser-Tree Merge (\LT{}) isolates off-path runs in a binary tournament tree and refreshes one root-to-leaf path per step. Using run lengths $\boldsymbol{\ell}$, capacity $m$, demand (Full or \LIMIT~$K$), and prompt profile $(H,L)$, the planner selects the feasible plan minimizing estimated merge input tokens (Section~\ref{sec:cost}).
-
-\subsection{Run Generation and Multi-Way Group Merge}
-\label{sec:external-merge}
-Algorithm~\ref{alg:semantic_external_merge} shows the Full driver. Run generation splits $D$ into $r=\lceil n/m\rceil$ disjoint chunks $C_i$ of at most $m$ documents and ranks them independently to form $\mathcal L=[R_1,\dots,R_r]$. Document IDs identify the same row across calls. After run generation, \textsc{CostModel} selects $(k,h,f)$ using the shared capacity $m$ and prompt profile $(H,L)$ (Section~\ref{sec:cost}).
-
-Each merge pass splits $\mathcal L$ into $s=\lceil|\mathcal L|/k\rceil$ consecutive groups $G_j$ of at most $k$ runs. The selected merger $f$ processes the groups in parallel using $(k,h)$ and, for LT initialization, the shared capacity $m$. Each result $Q_j$ occupies its group's position in $\mathcal L_{\rm next}$. A singleton group needs no merge call; the driver returns the sole remaining run as $\Pi$.
-
 \begin{example}\label{ex:alg1}
 Figure~\ref{fig:alg1-full-trace} traces Algorithm~\ref{alg:semantic_external_merge} on $n{=}16$ items (labeled by target ranks $1,\dots,16$) with $m{=}4$. Phase~1 sorts $r{=}4$ chunks in parallel into $R_1,\dots,R_4$. With $k{=}2$, Pass~1 merges $\{R_1,R_2\}\to Q_1$ and $\{R_3,R_4\}\to Q_2$ in parallel, and Pass~2 merges $\{Q_1,Q_2\}$ into $\Pi=[1,\dots,16]$.
 \end{example}
+
+
+\subsection{Sliding-Window Merge}
+\label{sec:sw}
+In classical external $k$-way merge, the algorithm iteratively compares the current heads of the input runs and emits the smallest one. With a listwise ranker, that strategy would require a call for each emitted item while multiple runs remain. To emit several items per call, Algorithm~\ref{alg:sliding_window_kway_group_merge} takes up to $h$ leading items from each active run. It retains un-emitted items in the batch $B$ and appends only newly exposed items. If only one run remains, its unread suffix is appended without a call.
 
 \suppressfloats[t]
 
@@ -139,12 +148,8 @@ $S\gets W_{r_T}$\;
 \Return{$Q$}\;
 \end{algorithm}
 
-\subsection{Sliding-Window Merge}
-\label{sec:sw}
-\SW{} keeps an ordered batch $B$ across rounds. For every active run $i\in A$, its window $W_i$ contains up to $h$ leading rows of the remaining $R_i$. The algorithm appends only rows not already in $B$, then invokes \textsc{ListwiseRank} once on the updated batch. If only one run remains, it appends that run directly without a model call.
-
-\stitle{Safe-prefix emission and survivor retention.}
-The algorithm scans the ranking $O$ in order and removes each emitted row $x$ by document ID from $R_t$, $W_t$, and $B$, where $t$ is its source run. It stops as soon as $W_t$ is empty but $R_t$ is not: the next unseen row of that run may precede the rest of $O$. If no such boundary is reached, it emits all of $O$. Under a consistent oracle this is a certified prefix (Lemma~\ref{lem:sw-safe}); under inconsistent calls, ID-based removal preserves unseen rows and lets later calls revise the order of retained survivors (Proposition~\ref{prop:inconsistent}).
+\stitle{Emitting a safe prefix.}
+The listwise call ranks only the items in the current batch. The algorithm scans the returned order $O$, appending each item to the output and removing it by ID from its run, window, and batch. It stops when a window is exhausted and its run still has unread items: the next unseen item from that run may precede the remaining items in $O$. If no such boundary is reached, the whole batch is emitted. Under a consistent oracle this gives the next prefix of the merged order (Lemma~\ref{lem:sw-safe}). When calls disagree, exact-ID removal still prevents loss or duplication and lets the next call re-rank items not yet emitted.
 
 \begin{example}\label{ex:alg2}
 Figure~\ref{fig:sw-mechanism} merges four runs under $m{=}8$ and $h{=}2$. Round~1 ranks $B=[3,7,1,5,2,8,4,9]$ into $[1,2,3,4,5,7,8,9]$ and stops after emitting $[1,2,3,4,5]$ because row~5 empties $R_2$'s window while unread row~6 may precede $[7,8,9]$. Round~2 re-ranks retained $[7,8,9]$ with fresh items in $B=[7,12,6,14,\allowbreak 8,11,9,10]$, emitting $[6,7,8,9,10]$ until $R_4$'s buffer empties with row~13 unread. Round~3 buffers all remaining items and emits $[11,\dots,16]$.
@@ -166,17 +171,22 @@ Figure~\ref{fig:sw-mechanism} merges four runs under $m{=}8$ and $h{=}2$. Round~
 \label{fig:lt-mechanism}
 \end{figure}
 
+\subsection{Segmented Loser-Tree Merge}
+\label{sec:lt}
+A \SW{} refill may resubmit items from every active run. Segmented loser-tree merge limits the refresh to one path by arranging the runs as leaves of a binary tree. Each leaf stores up to $h$ consecutive unread items from its run. After passing a segment to its parent, an internal node retains at most $h$ items and records which child must be replenished before more items can pass. We call the passed and retained segments the \emph{winner} and \emph{loser}, respectively. Nodes store losers and pointers, not winners. The original loser tree is the special case $h=1$.
+
+\stitle{Tree initialization.}
+Algorithm~\ref{alg:loser_tree_kway_group_merge} first loads a leading segment from each run. If these segments fit in one prompt, a single listwise call supplies the order needed to initialize the whole tree. Otherwise, the algorithm initializes subtrees bottom-up, with at most $\lfloor m/h\rfloor$ segments per call. A subtree is ready when each leaf slot holds either an initial segment or a winner supplied by a lower subtree. The set $F$ records the initialized nodes and slots. The last subtree to initialize returns the root winner, which is the first output segment.
+
+\stitle{Replaying a match.}
+\textsc{InitSubtree} (Algorithm~\ref{alg:build_subtree}) reuses the block's ranking $O$ at every node. A leaf returns its input segment. At an internal node, the two child segments are ordered by their positions in $O$ to form $Z$. The node passes the first $h$ rows upward and retains the remainder. To find which child to refill, it scans $Z$ until one full child segment is exhausted. An unread row from that child can precede unread rows from the other child, even when the last row passed upward came from the other side. The pointer therefore tracks the frontier, not the source of the last winner (Lemma~\ref{lem:lt-node}).
+
+
+\begin{example}\label{ex:pointer}
+In Figure~\ref{fig:pointer-mechanism}, node $P$ ($h{=}2$) starts with $L=[3,7]$ and $R=[1,5]$. From $Z=[1_R,3_L,5_R,7_L]$, it forwards $[1,3]$ and keeps $[5,7]$; $\mathit{Pointer}(P)$ points right because $R$ hits its second entry at $5_R$, even though winner $3_L$ came from $L$. On refresh, $R$ supplies $[6,14]$ against retained $L=[5,7]$, giving $Z=[5_L,6_R,7_L,14_R]$: $P$ forwards $[5,6]$, retains $[7,14]$, and switches $\mathit{Pointer}(P)$ left at $7_L$.
+\end{example}
+
 \suppressfloats[t]
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig/mechanisms/fig05-loser-tree-pointer-assignment.pdf}
-\caption{Frontier-based pointer assignment during node construction and path refresh ($h{=}2$).}
-\label{fig:pointer-mechanism}
-\end{figure}
-
-{\graphicspath{{fig/experiments/fig06-cost-model/}}%
-\input{manuscript/fig-e2-exp5-container-12}}
 
 \begin{algorithm}[t]
 \caption{\textsc{InitSubtree}}
@@ -253,66 +263,57 @@ $O\gets\textsc{ListwiseRank}(B,\phi)$\nllabel{line:repair-rank}\;
 \Return{$(S,T)$}\;
 \end{algorithm}
 
-\subsection{Segmented Loser-Tree Merge}
-\label{sec:lt}
-In \SW, depleting one run resubmits survivors from all $k$ runs. \LT{} avoids off-path resubmissions via a binary tournament tree $T$ of depth $d = \lceil \log_2 g \rceil$ over the $g \le k$ runs: each internal node $v$ stores a losing segment $\mathit{Loser}(v)$ ($\le h$ rows) and a pointer $\mathit{Pointer}(v) \in \{v_L, v_R\}$ to the next refill child, forwarding an $h$-row winner upward.
+\stitle{Path refresh.}
+After emitting the root winner, \textsc{PathRefresh} (Algorithm~\ref{alg:refresh_loser_tree_path}) follows the pointers from the root to a leaf. It collects the next segment from that leaf and the losers retained at the visited internal nodes. A path refresh thus contains one new leaf segment and at most one retained segment per level. A group of $g$ runs has at most $d=\lceil\log_2 g\rceil$ internal levels, so the batch fits in one call if $(d+1)h\le m$.
 
-\stitle{Halving-tree construction and packed initialization.}
-Algorithm~\ref{alg:loser_tree_kway_group_merge} builds a halving tree over the $g\le k$ input runs and fills each leaf with up to $h$ leading rows via \textsc{FillLeaf}, which advances the run's read position. A leaf passed to \textsc{ListwiseRank} denotes its buffered row segment. When $gh\le m$, all initial segments fit in one batch; otherwise initialization ranks ready subtrees with at most $\lfloor m/h\rfloor$ input segments each. The set $F$ tracks initialized nodes and filled boundary slots. A subtree winner supplies the matching leaf slot of its parent block; the root block's winner $W_{r_T}$ becomes the first emitted segment $S$. These winners are passed as values, not stored as node fields.
-
-\stitle{Node replay and frontier-based pointer assignment.}
-\textsc{InitSubtree} (Algorithm~\ref{alg:build_subtree}) returns the initialized subtree and its winner segment. Its leaf case yields the segment carried by the leaf. Each internal node forms $Z$ by sorting the union of child segments $W_L$ and $W_R$ under the shared ranked sequence $O$ (line~\ref{line:replay-merge}). It returns the leading slice $W=Z[1..h]$ and retains $Z[h+1..2h]$ as its loser. The refill pointer identifies the child whose segment first reaches its frontier in rank order, not necessarily the child that supplied the last emitted row (Lemma~\ref{lem:lt-node}).
-
-
-\begin{example}\label{ex:pointer}
-In Figure~\ref{fig:pointer-mechanism}, node $P$ ($h{=}2$) starts with $L=[3,7]$ and $R=[1,5]$. From $Z=[1_R,3_L,5_R,7_L]$, it forwards $[1,3]$ and keeps $[5,7]$; $\mathit{Pointer}(P)$ points right because $R$ hits its second entry at $5_R$, even though winner $3_L$ came from $L$. On refresh, $R$ supplies $[6,14]$ against retained $L=[5,7]$, giving $Z=[5_L,6_R,7_L,14_R]$: $P$ forwards $[5,6]$, retains $[7,14]$, and switches $\mathit{Pointer}(P)$ left at $7_L$.
-\end{example}
-
-\stitle{Pointer-guided path refresh and structural trade-offs.}
-After emitting $S$ at the root, \textsc{RefreshPath} in Algorithm~\ref{alg:loser_tree_kway_group_merge} invokes Algorithm~\ref{alg:refresh_loser_tree_path} follows the old refill pointers to a leaf $u$ along the recorded path $\mathcal P$. \textsc{FillLeaf} pulls the next segment from $u$; this segment is the initial $S$ for replay and the first part of the ranking batch $B$, followed by stored losers in root-to-leaf order. The batch has at most $(d+1)h\le m$ rows; the implementation calls the LLM only when at least two real rows are present. For LT, the resulting ranked sequence $O$ is projected onto input-run order by repeatedly selecting the highest-ranked available run head.
-
-Replay then walks $\mathcal P$ in reverse. At node $v$, the incoming $S$ occupies the child slot selected by the old pointer, and the retained loser occupies the other slot. The two-leaf view $U$ reuses \textsc{InitSubtree} for this one match; only loser and pointer are written back to $v$, while the returned winner becomes the next $S$. No off-path node is replayed, and no further LLM call is needed (Lemma~\ref{lem:lt-tree}). At $h=1$ the structure reduces to a classical loser tree~\cite{DBLP:journals/csur/Graefe06}; larger $h$ amortizes refresh over a segment. Run-order projection preserves each input run's order (Proposition~\ref{prop:inconsistent}).
+Tournament replay then updates the losers and pointers bottom-up without another listwise call. At each level, the segment moving upward is merged with the segment retained at that node, in the two child slots determined by the old pointer. The resulting winner continues upward; nodes outside the path are unchanged. Before replay, \LT{} repairs the listwise order by taking the highest-ranked remaining head from the input runs at each step. This preserves the order within each run even if calls disagree; it does not guarantee globally consistent judgments (Proposition~\ref{prop:inconsistent}).
 
 \begin{example}\label{ex:alg3seg}
 In Figure~\ref{fig:lt-mechanism} ($m{=}8$, $h{=}2$), after emitting $[1,2]$, pointers lead from the root through its left child to $R_2$ (a). Ranking $R_2$'s $[6,14]$ with path losers $[3,4]$ and $[5,7]$ yields $[3,4,5,6,7,14]$ while right-subtree $[8,9]$ stays out of the prompt (b). Bottom-up replay forwards $[5,6]$ (retaining $[7,14]$) at the left child and emits $[3,4]$ at the root without another call (c).
 \end{example}
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/mechanisms/fig05-loser-tree-pointer-assignment.pdf}
+\caption{Frontier-based pointer assignment during node construction and path refresh ($h{=}2$).}
+\label{fig:pointer-mechanism}
+\end{figure}
 
 \subsection{Demand-Driven Execution for \texorpdfstring{\textsf{LIMIT}~$K$}{LIMIT K}}
 \label{sec:topk}\label{sec:topk-exec}
 
-Slicing Full output (as in blocking DAG schedules~\cite{akinola2026tbs}) pays all merge passes, while capping every intermediate two-way merge at $K$~\cite{DBLP:journals/corr/abs-2509-00303} over-materializes skewed subtrees. Without pre-built indices, zero-shot sorting must inspect all $n$ rows once ($\Omega(n/m)$ calls); we retain Phase-1 run generation and execute Phase~2 as a root-driven \emph{producer tree}.
+A \LIMIT~$K$ query requires only an ordered prefix, not the full permutation. The level-at-a-time execution of Algorithm~\ref{alg:semantic_external_merge} would still materialize the intermediate runs. To avoid that work, we retain run generation and represent the merge plan as a tree of \emph{producers}. Leaf producers scan the initial runs. An internal producer serves buffered items and pulls from its children only when its local merge state requires a refill. \SW{} refills its active windows, whereas \LT{} replenishes the leaf on its refresh path.
 
-Each producer's $\textsc{Next}(c)$ serves buffered output before pulling upstream, without prefetching: \SW{} tops up active windows to $h$, and \LT{} pulls along one pointer path after initialization. The bound $K$ sits only at the root because one more output may require an entire child window or segment—for $K{=}3$ in Figure~\ref{fig:lt-mechanism}, the root emits $[1,2]$, pulls $[6,14]$ from $R_2$ to certify $[3,4]$, returns row~3, and halts. Under matching call responses, this yields the exact top-$\min(K,n)$ prefix of Full (Theorem~\ref{thm:full-limit}).
+Only the root enforces the output limit: one further output may still require ranking a whole window or segment. In Figure~\ref{fig:lt-mechanism}, a request for $K=3$ consumes $[1,2]$, refreshes once to obtain $[3,4]$, returns row $3$, and stops without another refresh. Under a consistent oracle, the result is the first $\min(K,n)$ rows of the full sorted order (Theorem~\ref{thm:full-limit}). This is a statement about the execution schedule, not a guarantee about relevance judgments from an inconsistent LLM.
 
 \section{Runtime Input-Token Cost Model}
 \label{sec:cost}
 
+For the same fan-in, the two mergers use the same number of passes for Full ranking; their cost differs in how they use listwise calls within each pass. A shorter prompt and a skipped call save different amounts: the first removes item tokens, while the second also avoids sending the fixed instructions. The planner therefore counts calls and item appearances separately. At a fixed batch capacity, run generation is common to all plans, so we price only the merge phase.
+
 \subsection{Full Ranking}
 \label{sec:cost-full}
 
-At fan-in $k$, \SW{} and \LT{} share the pass count $\lceil \log_k r \rceil$ but submit different item volumes: \SW{} resubmits window survivors, whereas \LT{} resubmits only path losers. Since Phase~1 is common to all merge plans, our planner models Phase-2 merge input tokens to choose $\theta = (f, k, h)$.
-
-\stitle{Request--item token decomposition.}
-Let $A$ be the merge calls of $\theta$ and $b_j$ the width of call $j$, with item appearances $S = \sum_{j=1}^{A} b_j$. Sampling workload rows at several widths under $\phi$ and tokenizing locally—\emph{with zero LLM calls or labels}—fits $H + L b$ (header $H \ge 0$, per-item tokens $L > 0$), pricing merge input cost as
+\stitle{Pricing one call.}
+A prompt containing $b$ rows costs approximately $H+Lb$ input tokens, where $H$ is the fixed instruction and template cost and $L$ is the mean cost per serialized row. We estimate these coefficients by tokenizing sample prompts locally, without invoking the ranker or using relevance labels. For a plan $\theta$, let $A$ count merge calls and let $S=\sum_{j=1}^{A}b_j$ count row appearances across those calls. A row resubmitted three times contributes three appearances. The predicted merge cost is
 \begin{equation}
   \widehat C(\theta)=H\widehat{\mathbb E}[A]+L\widehat{\mathbb E}[S].
   \label{eq:merge-cost-model}
 \end{equation}
-Equation~\eqref{eq:merge-cost-model} shows why neither minimizing calls nor skipping implied pairs~\cite{akinola2026tbs} guarantees minimal tokens: saving one call pays off iff it adds fewer than $\rho = H/L$ item appearances. Under KV prefix caching at discount $\beta \in [0,1]$, shrinking the effective header ratio $H_{\mathrm{eff}}(\beta)/L$ shifts plans toward lower resubmission without new simulations.
+Saving one call is worthwhile only if it adds fewer than $H/L$ row appearances. If caching lowers the effective price of the fixed header, the planner can reprice the same estimated counts without replaying the merges.
 
-\stitle{Cached finite-execution replay.}
-Given run lengths $\boldsymbol{\ell}$ ($\sum_{i=1}^r \ell_i = n$, $r > 1$), we partition ranks $\{1,\dots,n\}$ uniformly across runs, sort each run internally, and replay all materialized passes on integer ranks $\pi$. Summing over non-singleton groups $\mathcal{G}_t$ per pass $t$ gives
+\stitle{Estimating the counts.}
+We estimate cost in the average case, where items from different sorted runs are uniformly interleaved in the final permutation. To sample such an interleaving, we assign global ranks uniformly to runs of the observed lengths and sort each run by those ranks. We then replay the actual merge schedule with integer comparisons in place of LLM calls. For a sampled interleaving $\pi$, let $\mathcal G_t$ be the non-singleton groups in pass $t$ and $(A_g,S_g)$ be the call and item-appearance counts in group $g$. The full-sort counts are
 \begin{equation}
   (A,S)_{\mathrm{full}}(\pi)=
   \sum_{t=1}^{\lceil\log_k r\rceil}
-  \sum_{g\in\mathcal G_t}(A_g(\pi),S_g(\pi)),
+  \sum_{g\in\mathcal G_t}(A_g(\pi),S_g(\pi)).
   \label{eq:total-merge-cost}
 \end{equation}
-charging $(1,b)$ per \SW{} window or \LT{} packed/refresh call of real width $b \ge 2$ and $(0,0)$ for single-run suffix appends, while feeding pass-$t$ outputs directly to pass $t+1$ without resampling. Averaging 16,384 Monte Carlo trials yields structural expectations $(\widehat{\mathbb E}[A], \widehat{\mathbb E}[S])$ cached by $\boldsymbol{\ell}$, $m$, $\theta$, mode, and $K$, repriced instantly for any $(H,L)$.
+A call of width $b\ge2$ contributes $(1,b)$; emitting a suffix without a call contributes $(0,0)$. Later passes consume the actual outputs of earlier passes, without resampling. We cache the averages of 16,384 simulated interleavings by the run lengths, capacity, plan, and output demand. Uniform interleaving is a modeling assumption, not a claim that a real workload interleaves uniformly or that the LLM ranks without error.
 
-\stitle{Choosing $(f,k,h)$.}
-Fitting $kh$ window items in \SW{} or $1+\lceil\log_2 k\rceil$ path segments in \LT{} gives
+\stitle{Enumerating feasible plans.}
+A \SW{} batch contains at most $k$ windows. A \LT{} refresh contains at most one fresh leaf segment plus one retained segment per tree level; initialization is separately packed within capacity. The resulting limits on $h$ are
 \begin{equation}
  h_{\max}(f,k)=
  \begin{cases}
@@ -321,18 +322,18 @@ Fitting $kh$ window items in \SW{} or $1+\lceil\log_2 k\rceil$ path segments in 
  \end{cases}
  \label{eq:merge-capacity}
 \end{equation}
-Searching integers $2 \le k \le r$ and $1 \le h \le h_{\max}(f,k)$ selects the plan minimizing $\widehat C(\theta)$ within a family or across both families.
+For $r>1$, we enumerate integers $2\le k\le r$ and $1\le h\le h_{\max}(f,k)$ and choose the smallest predicted cost among the evaluated plans. This is a choice under the model, not a guarantee of the lowest measured cost or latency.
 
 \subsection{Demand-Driven \texorpdfstring{\textsf{LIMIT}~$K$}{LIMIT K} Planning}
 \label{sec:cost-limit}
 
-Scaling Full cost by $K/n$ misprices prefixes: even $\pi_1$ must inspect all $r$ runs ($\ge \lceil(r-1)/(m-1)\rceil$ calls; Appendix~\ref{app:cost-results}), and later winners drain uneven subtrees. We replay the producer tree of Section~\ref{sec:topk-exec} on the same rank assignments until emitting $\min(K,n)$ rows, charging full widths for reached calls and substituting $(\widehat{\mathbb E}[A_K], \widehat{\mathbb E}[S_K])$ into Eq.~\eqref{eq:merge-cost-model} over $1 \le h \le \min\{K, h_{\max}(f,k)\}$.
+The cost of returning a prefix is not proportional to its length: the first output already requires work across runs, but a short request can stop before many later calls. We replay the producer tree until the root returns the requested number of rows or exhausts the input. A reached call counts at its full batch width even if only part of its result is needed. We price these counts $(A_K,S_K)$ with Equation~\eqref{eq:merge-cost-model} and restrict candidate windows or segments to $h\le\min\{K,h_{\max}(f,k)\}$.
 
-\stitle{Exact prefix cost for single-item \LT.}
-When $f=\LT{}$, $h{=}1$, and $1 \le K \le \min_i \ell_i$, initialization emits $\pi_1$ at fixed cost $(A_0, S_0)$, and each of the next $K-1$ outputs refills the unique path from the previous winner's nonempty run $i$ at deterministic cost $(a_i, s_i)$. Since each global position comes from run $i$ with probability $\ell_i / n$, linearity of expectation gives the exact closed form
+\stitle{Single-item special case.}
+For one \LT{} merge group with $h=1$ and $1\le K\le\min_i\ell_i$, no run can be exhausted before the last requested output. Initialization produces the first row at fixed cost $(A_0,S_0)$. If the previous winner came from run $i$, the next refresh has deterministic cost $(a_i,s_i)$. Under the uniform interleaving model, any rank belongs to run $i$ with probability $\ell_i/n$. By linearity of expectation,
 \begin{equation}
  (\mathbb E[A_K],\mathbb E[S_K])=(A_0,S_0)
-  +(K-1)\sum_{i=1}^{r}\frac{\ell_i}{n}(a_i,s_i),
+  +(K-1)\sum_{i=1}^{r}\frac{\ell_i}{n}(a_i,s_i).
  \label{eq:cost-limit-single}
 \end{equation}
-without assuming independent winners; general prefixes use finite replay.
+This does not require successive winners to be independent. For longer prefixes or segmented plans, replay accounts for segment boundaries and exhaustion.

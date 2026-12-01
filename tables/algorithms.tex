@@ -19,6 +19,8 @@
     LOTUS Quick & Pair & $O(n\log n)^{*}$ & $O(n+K\log K)^{*}$ \\
     Setwise Heap & Set & $O(n\log n)$ & $O(n+K\log n)$ \\
     \midrule
+    TBS~\cite{akinola2026tbs} & List & $C_{\mathrm{sch}}+C_{\mathrm{pack}}$ & Not evaluated \\
+    \midrule
     \SW{} & List & $r+A_{\SW{}}$ & $r+A_{\SW{},K}$ \\
     \LT{} & List & $r+A_{\LT{}}$ & $r+A_{\LT{},K}$ \\
     \bottomrule
@@ -27,6 +29,7 @@
   $n$ is the input size, $m$ the batch capacity of the method, and $r=\lceil n/m\rceil$.
   $\log_2^+(x)=\max(0,\log_2 x)$; $\chi_p=(m-p)\log(p+1)$ for $p$ pivots.
   $C_{\mathrm{tour}}(q)$ counts tournament calls until $q$ outputs.
+  For TBS, $C_{\mathrm{sch}}=O((n/m)\log_m n+n)$ counts schedule calls; $C_{\mathrm{pack}}$ counts additional calls to resolve remaining pairs.
   $A_f$ and $A_{f,K}$ count Full and on-demand merge calls, respectively
   (Section~\ref{sec:cost}). $^{*}$ denotes expected costs under the source pivot models. Counts exclude retries, calibration, and profiling.\par}
 \end{table}

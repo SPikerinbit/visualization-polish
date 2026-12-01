@@ -3,42 +3,36 @@
 
 \begin{table}[t]
   \centering\footnotesize
-  \caption{Summary of frequently used notations.}
+  \caption{Core notation.}
   \label{tab:notation}
   \setlength{\tabcolsep}{3pt}
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}ll@{}}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.19\columnwidth}@{\hspace{7pt}}>{\raggedright\arraybackslash}p{\dimexpr0.81\columnwidth-7pt\relax}@{}}
     \toprule
-    Symbol & Description \\
+    \textbf{Symbol} & \textbf{Description} \\
     \midrule
-    $D,n,\phi$ & Documents, count, and ranking criterion \\
-    $K,\Pi,\Pi_K$ & Limit, full order, and ordered prefix \\
-    $m,C_i,R_i$ & Batch capacity, input chunk, and run \\
-    $r,\boldsymbol{\ell}$ & Number and lengths of initial runs \\
-    $\mathcal F,\theta=(f,k,h)$ & Candidate families and chosen plan \\
-    $f,k,h$ & Merger, fan-in, and quota or segment length \\
-    $\mathcal L,G_j,Q_j$ & Run list, run group, and its merged run \\
+    $D,\phi$ & Input documents and ranking criterion \\
+    $m$ & Maximum items per LLM call \\
+    $R_i,G_j$ & Sorted run and merge group \\
+    $(f,k,h)$ & Merger, fan-in, and window/segment size \\
     $B,O$ & Ranking batch and ranked result \\
-    $A,W_i,Q$ & SW: active runs, run window, and output \\
-    $T,U,r_T,F$ & LT: tree, subtree, root, and initialized nodes \\
-    $\mathcal P,W,S$ & LT: refill path, winner, and output segment \\
-    $A,S$ & Cost model: calls and item appearances \\
-    $H,L,\beta$ & Header tokens, tokens per item, and cache factor \\
+    $K,\Pi_K$ & Output limit and ordered prefix \\
+    $H,L$ & Fixed-prompt and mean per-item input tokens \\
     \bottomrule
-  \end{tabular*}
+  \end{tabular}
 \end{table}
 
 \stitle{Operator Semantics and Problem Definition.}
-Let $D=\{x_1,\dots,x_n\}$ be a relation of $n$ records with unstructured text fields, and let $\phi$ be a natural-language ordering criterion (e.g., \emph{``order reviews from most to least helpful for a purchase decision''}). Table~\ref{tab:notation} lists our core notation. Unlike traditional SQL \textsf{ORDER BY} over scalar keys with a deterministic CPU comparator, semantic \textsf{ORDER BY} evaluates latent properties such as relevance, helpfulness, sentiment, or evidential support via an LLM ordering oracle.
+Let $D=\{x_1,\dots,x_n\}$ be a collection of $n$ items, such as documents, passages, or records with unstructured text fields. Let $\phi$ be a natural-language instruction that specifies a desired ordering criterion, e.g., \emph{``order the reviews from most to least helpful for a purchase decision''}. Unlike conventional \textsf{ORDER BY}, where the database compares explicit key values, semantic \textsf{ORDER BY} uses an LLM to judge properties such as relevance or helpfulness. Table~\ref{tab:notation} summarizes the notation; Table~\ref{tab:notation-full} gives the full reference.
 
 \begin{definition}[Semantic \textsf{ORDER BY} and \LIMIT~$K$]
 \label{def:sem-orderby}
 Given records $D$, criterion $\phi$, and optional limit $K \in \mathbb{Z}_{>0}$, \emph{Full} semantic \textsf{ORDER BY} returns a permutation $\Pi = [\pi_1, \dots, \pi_n]$ of $D$ ordered best-first under $\phi$ (breaking ties by record ID), while \LIMIT~$K$ returns its ordered prefix $\Pi_K = [\pi_1, \dots, \pi_{\min(K,n)}]$.
 \end{definition}
 
-Returning an \emph{ordered prefix} $\Pi_K$ is strictly stronger than unordered top-$K$ set selection (e.g., ListK Select~\cite{DBLP:journals/corr/abs-2603-17223}) and distinct from pairwise coverage stopping (e.g., resolving a fraction $\theta$ of all $\binom{n}{2}$ pairs in TBS~\cite{akinola2026tbs}, which does not certify the leading $K$ ranks).
+Returning an \emph{ordered prefix} $\Pi_K$ is strictly stronger than unordered top-$K$ set selection (e.g., ListK Select~\cite{DBLP:journals/corr/abs-2603-17223}) and distinct from pairwise coverage stopping (e.g., resolving a target fraction of all $\binom{n}{2}$ pairs in TBS~\cite{akinola2026tbs}, which does not certify the leading $K$ ranks).
 
 \stitle{Bounded Listwise Ranking Primitive.}
-We adopt zero-shot listwise prompting~\cite{DBLP:conf/emnlp/0001YMWRCYR23,DBLP:journals/corr/abs-2305-02156,DBLP:journals/corr/abs-2603-17223} as our sole LLM invocation primitive. Given a batch $B \subseteq D$ of width $b = |B| \le m$ ($|B|\le 1$ needs no call), $\textsc{ListwiseRank}(B,\phi)$ serializes each record under a temporary bracketed ID alongside $\phi$ and requests the ID permutation from best to worst, yielding $\binom{b}{2}$ relative preferences in one call. Here $m$ denotes the model's effective listwise capacity (we assume $m \ge 4$, the minimum required to form a loser tree). A deterministic validation layer retains the first occurrence of each valid batch ID, drops unknown tokens, and appends any omitted batch IDs in input order, ensuring every call returns a true permutation $\mathcal{O}$ of $B$.
+Listwise methods~\cite{DBLP:conf/sigir/ZhuangZKZ24, DBLP:conf/emnlp/0001YMWRCYR23, DBLP:journals/corr/abs-2603-17223, DBLP:journals/corr/abs-2305-02156} submit a batch of items in a single prompt and ask the model to return their identifiers in sorted order, thereby amortizing one invocation over many comparisons. We use this as our only ranking primitive. Let $m$ denote the maximum number of items allowed in a call, set for the model and item representation, and assume $m\ge 4$. Given a batch $B$ of at most $m$ items and criterion $\phi$, $\textsc{ListwiseRank}(B,\phi)$ returns an ordered permutation $O$ of $B$. Validation drops unknown and duplicate IDs and appends missing IDs in input order. An empty or singleton batch needs no call.
 
 \stitle{Physical Cost Anatomy and Challenges.}
-Executing semantic \textsf{ORDER BY} over $\textsc{ListwiseRank}$ poses three challenges: (i) \emph{header versus item token cost}—a call of width $b$ consumes roughly $H + L b$ input tokens (fixed instruction header $H$, per-item serialization $L$), so total merge input cost across $A$ calls depends on both $A$ and cumulative item appearances $S = \sum_{j=1}^A b_j$, which vary substantially across merge plans; (ii) \emph{bounded capacity} ($m \ll n$), necessitating multi-group state management; and (iii) \emph{oracle inconsistency} from positional bias and non-transitivity. We design our physical planner to minimize merge input tokens (Section~\ref{sec:cost}), analyze invariants under inconsistent calls (Appendix~\ref{app:proof-inconsistent}), and evaluate ranking quality, total tokens, and latency independently (Section~\ref{sec:exp}).
+This LLM-based formulation introduces three challenges for physical algorithm design. First, a call pays for both its fixed instructions and every item in the prompt, so call count alone can misprice a plan. Second, the batch capacity may be much smaller than the input, requiring the executor to combine local orders. Third, an LLM may disagree about the same pair in different prompts. We therefore distinguish ordering guarantees under a consistent oracle from invariants that hold even when calls disagree (Appendix~\ref{app:proof-inconsistent}).

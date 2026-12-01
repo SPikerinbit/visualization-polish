@@ -80,3 +80,48 @@ If the top $h$ window ranks fall in one unexhausted run, \SW{} stops at $h$ outp
 \label{app:cost-lowerbound}
 
 Given $r \ge 1$ nonempty $\prec$-sorted runs with no cross-run order and a capacity-$m$ consistent oracle ($m \ge 2$), connect runs in a graph whenever a call ranks items from both. If at least two components remain at termination, shifting one component's ranks above all others preserves all observed permutations while changing $\pi_1$. Since one call touches at most $m$ runs, it merges at most $m - 1$ components, requiring $\lceil (r - 1) / (m - 1) \rceil$ calls—tightly matched by tournament elimination of up to $m$ run heads per call.
+
+\section{Notation Reference}
+\label{app:notation}
+
+Table~\ref{tab:notation-full} groups symbols by scope. Where a symbol is reused, its meaning is local to the indicated algorithm or cost model.
+
+\begin{table}[t]
+  \centering\footnotesize
+  \caption{Detailed notation for ranking, merge execution, and planning.}
+  \label{tab:notation-full}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}l@{\hspace{6pt}}p{0.68\columnwidth}@{}}
+    \toprule
+    Symbol & Description \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textit{Ranking and merge passes}} \\
+    $D,n,x,\phi$ & Input documents, count, individual row, and ranking criterion. \\
+    $B,b_j,O$ & Ranking batch, width of call $j$, and its ranked sequence. \\
+    $m,K$ & Maximum batch width and requested output length. \\
+    $\Pi,\Pi_K,\pi_i$ & Full order, its ordered prefix, and the row at rank $i$. \\
+    $C_i,R_i$ & Input chunk and its sorted run. \\
+    $r,\boldsymbol{\ell}$ & Count and lengths of initial runs. \\
+    $\mathcal L,\mathcal L_{\rm next}$ & Run lists for the current and next passes. \\
+    $G_j,Q_j,s$ & Merge group, its output, and the number of groups in a pass. \\
+    $g,Q$ & Actual runs in a group and its merged output. \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textit{Sliding-window and loser-tree state}} \\
+    $A,W_i$ & In SW, active run indices and the current window of run $i$. \\
+    $T,T',U,U'$ & Original and updated loser tree; input and initialized subtree. \\
+    $v_L,v_R,r_T,r_U$ & Left and right children of $v$; roots of $T$ and $U$. \\
+    $d,F,\mathcal P$ & Tree depth, initialized nodes, and the visited internal path. \\
+    $W,S$ & Returned subtree winner and segment propagated during refresh. \\
+    $W_L,W_R;\,L,R$ & Left and right input segments in initialization or refresh. \\
+    $Z,n_L,n_R$ & Ranked local union and the two child counts in its scan. \\
+    $\mathit{Loser}(v)$ & Retained segment at node $v$. \\
+    $\mathit{Pointer}(v)$ & Child to refill at the next replay of $v$. \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textit{Plan and token cost}} \\
+    $\mathcal F,f,k,h$ & Candidate families, chosen family, fan-in, and SW window or LT segment length. \\
+    $\theta,\widehat C(\theta)$ & Merge plan $(f,k,h)$ and predicted input-token cost. \\
+    $A,S;\,A_K,S_K$ & Merge calls and item appearances for Full and LIMIT $K$. \\
+    $H,L,\beta$ & Fixed prompt tokens, mean tokens per item, and cache discount. \\
+    \bottomrule
+  \end{tabular*}
+\end{table}

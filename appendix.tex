@@ -1,3 +1,81 @@
+\section{Segmented Loser-Tree Procedures}
+\label{app:lt-procedures}
+
+\begin{algorithm}[t]
+\caption{\textsc{InitSubtree}}
+\label{alg:build_subtree}
+\KwIn{uninitialized subtree $U$, ranked result $O$}
+\KwOut{initialized subtree $U'$, root winner segment $W$}
+\KwMergePlan{segment length $h$}
+
+Let $r$ be the root of $U$\;
+\lIf{$|\textsc{Leaves}(U)|=1$}{\Return{$(U,r)$}}
+Let $U_L,U_R$ be the child subtrees rooted at $r_L,r_R$\;
+$(U'_L,W_L)\gets\textsc{InitSubtree}(U_L,O)$\;
+$(U'_R,W_R)\gets\textsc{InitSubtree}(U_R,O)$\;
+$(U'[r_L],U'[r_R])\gets(U'_L,U'_R)$\;
+$Z\gets\operatorname{Sort}_{O}(W_L\uplus W_R)$\nllabel{line:replay-merge}
+  \TriComment*[r]{Reuse ranks $O$; no LLM call}
+$n_L,n_R\gets0,0$\;
+\ForEach{$x\in Z$}{
+  \lIf{$x\in W_L$}{$n_L\gets n_L+1$}
+  \lElse{$n_R\gets n_R+1$}
+  \lIf{$n_L=h$ or $n_R=h$}{\textbf{break}}
+}
+% \leIf{$n_L=h$}{Point $v$ to its left child $v_L$}{Point $v$ to its right child $v_R$\nllabel{line:replay-split}}
+% $\mathit{Pointer}(v)$ point to left child if $n_L=h$, else right child \nllabel{line:replay-split}\;
+$\mathit{Pointer}_{U'}(r)\gets \textsc{LeftChild}\text{ if }n_L=h,\text{ else }\textsc{RightChild}$\nllabel{line:replay-split}\;
+% \lIf{$n_L=h$}{$\mathit{Pointer}_{U'}(r)\xrightarrow{}\textsc{LeftChild}$\nllabel{line:replay-split}}
+% \lElse{$\mathit{Pointer}_{U'}(r)\xrightarrow{} \textsc{RightChild}$}
+
+$W\gets Z[1..h]$\nllabel{line:replay-winner}  \TriComment*[r]{Winner $W\neq Root(U')$}
+$\mathit{Loser}_{U'}(r)\gets Z[h+1..2h]$\nllabel{line:replay-loser} \TriComment*[r]{$\mathit{Loser}_{U'}(r)=  Root(U')$}
+\Return{$(U',W)$}\;
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{\textsc{PathRefresh}}
+\label{alg:refresh_loser_tree_path}
+\KwIn{segmented loser tree $T$, ranking criterion $\phi$}
+\KwOut{next root winner segment $S$, updated tree $T'$}
+\KwMergePlan{segment length $h$}
+
+\textbf{Phase 1: Top-down collection}\;
+$\mathcal P\gets[\,]$; $u\gets\textsc{Root}(T)$\;
+\While(\TriComment*[f]{Follow pointers to leaf}){$u \notin \textsc{Leaves}(T)$}{
+  Append $u$ to $\mathcal P$\; 
+  $u\gets\mathit{Pointer}(u)$\nllabel{line:repair-descend}\;
+}
+$\textsc{FillLeaf}(u,h)$\;
+$B\gets u\uplus\biguplus_{v\in\mathcal P}\mathit{Loser}(v)$\;
+\lIf{$B=[\,]$}{
+  % $\mathit{Winner}(\textsc{Root}(T))\gets[\,]$\;
+  \Return{$([\,],T)$}
+}
+$O\gets\textsc{ListwiseRank}(B,\phi)$\nllabel{line:repair-rank}\;
+
+% \textbf{Phase 2: Bottom-up replay}\;
+% \ForEach{$v\in\mathcal P$ bottom-up}{
+%   $p\gets\mathit{Pointer}_T(v)$\; 
+%   $\{q\}\gets\{v_L,v_R\}\setminus\{p\}$\;
+%   $U\gets(v;\{p\mapsto S,\ q\mapsto\mathit{Loser}_T(v)\})$\;
+%   $(U',S)\gets\textsc{InitSubtree}(U,O)$\nllabel{line:repair-replay}\;
+%   $(\mathit{Loser},\mathit{Pointer})_T(v)\gets
+%   (\mathit{Loser},\mathit{Pointer})_{U'}(v)$\;
+% }
+% \Return{$(S,T)$}\;
+\textbf{Phase 2: Bottom-up replay}\;
+\ForEach{$v\in\mathcal P$ bottom-up}{
+  \lIf{$\mathit{Pointer}_T(v)=v_L$}{$(L,R)\gets(S,\mathit{Loser}_T(v))$}
+  \lElse{$(L,R)\gets(\mathit{Loser}_T(v),S)$}
+  $U\gets(v;\{v_L\mapsto L,\ v_R\mapsto R\})$ \TriComment*[r]{Two-leaf subtree}
+  $(U',S)\gets\textsc{InitSubtree}(U,O)$\nllabel{line:repair-replay}\;
+  $(\mathit{Loser},\mathit{Pointer})_T(v)\gets
+  (\mathit{Loser},\mathit{Pointer})_{U'}(v)$\;
+}
+\Return{$(S,T)$}\;
+\end{algorithm}
+
 \section{Algorithm Correctness}
 \label{app:algorithm-proofs}
 

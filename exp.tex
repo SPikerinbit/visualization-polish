@@ -22,66 +22,40 @@ We serve Qwen3.5-9B with two-way tensor parallelism and Qwen3.8-27B with four-wa
 \subsection{Experiment-Specific Settings}
 \label{sec:exp:protocols}
 
+\subsection{End-to-End Ranking}
+\label{sec:exp:e1}
+\input{tables/exp1_full}
 \stitle{E1: End-to-end ranking.}
 For full ranking, we use Spearman's rank correlation between the predicted order and the ground-truth midranks. For \LIMIT~10, we report normalized discounted cumulative gain (nDCG@10), with gain $2^g-1$ for relevance grade $g$. All methods use the same ten input permutations; we first average over queries within each dataset, then report the mean and standard deviation over the ten permutations. Token counts include model input and output, including run generation, with up to ten queries in flight. Latency uses the first permutation and one active query, allows up to 256 concurrent requests, and includes profiling through output return. We sum dataset token means within each benchmark group and weight datasets equally for latency. Summary ranks average per-dataset ranks separately for quality, tokens, and latency.
 
+\subsection{Cost Model}
+\label{sec:exp:e2}
 \stitle{E2: Plan prediction and selection.}
 We evaluate whether the cost model predicts merge input tokens as fan-in and window or segment length vary, and whether it selects a low-cost plan. On two 500-candidate queries (\DLtwozero{} 1109707 on 9B and \COVID{} 38 on 27B), we compare predicted and measured costs on the same grid for Full and \LIMIT~10. Prediction error measures fit across the grid. To assess plan selection, we compare the measured cost of the planner's choice with the lowest measured cost on that grid. We also vary the fixed instruction cost without changing the items on two \DLtwozero{} workloads (9B Full, 641 items; 27B \LIMIT~2, 500 items).
 
+{\graphicspath{{fig/experiments/fig06-cost-model/}}%
+\input{manuscript/fig-e2-exp5-container-12}}
+
+\subsection{Large-Scale Ranking}
+\label{sec:exp:scale}
+\input{manuscript/fig-e3}
 \stitle{E3: Input size.}
 To separate growth with $n$ from changes in the chosen plan, we hold five $(k,h)$ pairs per family fixed and use nested \DLtwozero{} candidate pools of 1,000, 5,000, and 10,000 documents on 9B. The pools share the same BM25 top 1,000. Figure~\ref{fig:e3-scale} omits four additional \LT{} plans tested only at larger sizes.
 
 \Needspace{5\baselineskip}
-\stitle{E4: Prefix caching.}
-We compare caching Off with On-cold, which starts each sort in an isolated cold namespace. Let $U$ count input tokens and $Q$ count shared-prefix hits. If a hit costs a fraction $\beta$ of a miss, the equivalent input cost is $C_\beta=U-(1-\beta)Q$. This is a token-pricing metric, not a latency measure. On 9B, E4a compares Off with On-cold at $\beta=0$ for $n\in\{100,500\}$ on medium-length \DLtwozero{} and \COVIDshort{} queries across eight $(k,h)$ pairs. Figure~\ref{fig:e4a-c2} shows savings computed from the pooled token totals. E4b reprices seven \LT{} Full plans for \DLtwozero{} at $n=500$ at $\beta\in\{0,.1,.25,.5,.75,.9,1\}$; Figure~\ref{fig:e4b-beta} displays five.
-
-\stitle{E5: Output size.}
-On six 500-candidate BM25 pools, we vary $K$ over $10,20,50,100,200,300,400,490,500$ and compare with Full on 9B, both Off and On-cold at $\beta=0$. For each demand and cache setting the planner chooses $(k,h)$; we track equivalent input cost and nDCG@10, treating unjudged rows as zero gain. \LIMIT~500 and Full return the same number of rows, but can differ in execution and plan choice. The comparison therefore measures the combined effect unless the plan is held fixed.
-
-\noindent\textit{Layout review copy.} Tables and figures in this section use illustrative values, not experimental measurements.
-% Group the E1/E2 draft assets on one dedicated full-width float page.
-\FloatBarrier
-\begin{figure*}[p]
-  \begingroup
-  \renewenvironment{table*}[1][]{%
-    \noindent\begin{minipage}{\textwidth}\captionsetup{type=table}\centering
-  }{\end{minipage}\par\vskip1pt}%
-  \renewenvironment{figure*}[1][]{%
-    \noindent\begin{minipage}{\textwidth}\captionsetup{type=figure}\centering
-  }{\end{minipage}\par\vskip1pt}%
-\subsection{End-to-End Ranking}
-\label{sec:exp:e1}
-\input{tables/exp1_full}
-\input{tables/exp1_topk}
-
-\subsection{Cost Model}
-\label{sec:exp:e2}
-{\graphicspath{{fig/experiments/fig06-cost-model/}}%
-\input{manuscript/fig-e2-exp5-container-12}}
-
-  \endgroup
-\end{figure*}
-% E3 is a single row across both columns; E4a and E4b below are single-column figures.
-\twocolumn[{%
-\begin{minipage}{\textwidth}
-  \begingroup
-  \renewenvironment{figure*}[1][]{\par\centering\captionsetup{type=figure}}{\par}%
-  \subsection{Large-Scale Ranking}
-  \label{sec:exp:scale}
-  \input{manuscript/fig-e3}
-  \endgroup
-\end{minipage}\par\vspace{4pt}%
-}]
-\begingroup
-\placeexperimentfigures
 \subsection{Prefix Cache}
 \label{sec:exp:cache}
 \input{manuscript/fig-e4a-domain}
 \input{manuscript/fig-e4b}
-% The E4c scatter is omitted; its source and experimental records are retained.
+\input{tables/exp1_topk}
+\stitle{E4: Prefix caching.}
+We compare caching Off with On-cold, which starts each sort in an isolated cold namespace. Let $U$ count input tokens and $Q$ count shared-prefix hits. If a hit costs a fraction $\beta$ of a miss, the equivalent input cost is $C_\beta=U-(1-\beta)Q$. This is a token-pricing metric, not a latency measure. On 9B, E4a compares Off with On-cold at $\beta=0$ for $n\in\{100,500\}$ on medium-length \DLtwozero{} and \COVIDshort{} queries across eight $(k,h)$ pairs. Figure~\ref{fig:e4a-c2} shows savings computed from the pooled token totals. E4b reprices seven \LT{} Full plans for \DLtwozero{} at $n=500$ at $\beta\in\{0,.1,.25,.5,.75,.9,1\}$; Figure~\ref{fig:e4b-beta} displays five.
 
-\Needspace{327pt}
 \subsection{Varying the Limit and Full Ranking}
 \label{sec:exp:limit-sweep}
 \input{manuscript/fig-e5}
-\endgroup
+\stitle{E5: Output size.}
+On six 500-candidate BM25 pools, we vary $K$ over $10,20,50,100,200,300,400,490,500$ and compare with Full on 9B, both Off and On-cold at $\beta=0$. For each demand and cache setting the planner chooses $(k,h)$; we track equivalent input cost and nDCG@10, treating unjudged rows as zero gain. \LIMIT~500 and Full return the same number of rows, but can differ in execution and plan choice. The comparison therefore measures the combined effect unless the plan is held fixed.
+
+\noindent\textit{Layout review copy.} Tables and figures in this section use illustrative values, not experimental measurements.
+% The E4c scatter is omitted; its source and experimental records are retained.
